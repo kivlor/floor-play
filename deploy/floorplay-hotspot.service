@@ -1,0 +1,12 @@
+[Unit]
+Description=Floor Play Wi-Fi hotspot fallback
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/opt/floorplay/floorplay-hotspot.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

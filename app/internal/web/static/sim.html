@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Floor Play · Simulator</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #ccd; font: 14px system-ui, sans-serif; overflow: hidden; }
+    #floor { position: absolute; inset: 0; display: grid; place-items: center; }
+    #wrap { position: relative; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16/9; touch-action: none; cursor: crosshair; }
+    #wrap img { width: 100%; height: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+    .foot { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; border: 2px dashed rgba(255,255,255,.7); pointer-events: none; }
+    .foot.pinned { border-style: solid; border-color: #ffd166; }
+    #hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; z-index: 2; pointer-events: none; }
+    #hud > * { pointer-events: auto; }
+    .box { background: rgba(10,15,30,.8); border: 1px solid #334; border-radius: 10px; padding: 8px 10px; }
+    #cam { width: 200px; border-radius: 6px; display: block; }
+    button { background: #1d2a45; color: #dde; border: 1px solid #345; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+    a { color: #3ad1b8; }
+    @media (orientation: portrait) {
+      #hud { bottom: 10px; flex-direction: column; justify-content: space-between; flex-wrap: nowrap; }
+      #cam { width: min(200px, 23vh); }
+      #hud > .box:last-child { margin-right: auto; }
+    }
+    @media (max-height: 615px), (max-aspect-ratio: 1/1) and (max-height: 720px) {
+      #hud > .box:last-child, .instructions { display: none; }
+      #hud { top: 4px; left: 4px; }
+      .box { padding: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="floor"><div id="wrap"><img id="proj" src="/stream/projector.mjpg" alt="projector" draggable="false"></div></div>
+  <div id="hud">
+    <div class="box">
+      <span class="instructions"><b>Simulator</b>: this is what the projector shows. Press/drag to stand on the floor (multi-touch works).
+      <b>Shift-click</b> or <b>double-tap</b> to leave a foot standing.</span> <button id="clear">Clear feet</button>
+      · <a href="/" target="_blank">control surface</a>
+    </div>
+    <div class="box" style="margin-left:auto">
+      <div style="margin-bottom:4px">Virtual camera (motion in red)</div>
+      <img id="cam" src="/stream/camera.mjpg?overlay=1" alt="camera">
+    </div>
+  </div>
+<script>
+const wrap = document.getElementById('wrap');
+const active = new Map(); // pointerId -> [x,y]
+let pinned = [];
+let lastTap = 0;
+const norm = (e) => {
+  const r = wrap.getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+};
+let pending = false;
+function send() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    const feet = [...active.values(), ...pinned];
+    fetch('/api/sim/feet', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ feet }) });
+    drawMarks();
+  });
+}
+function drawMarks() {
+  wrap.querySelectorAll('.foot').forEach((n) => n.remove());
+  const add = (p, cls) => {
+    const d = document.createElement('div');
+    d.className = 'foot ' + cls;
+    d.style.left = p[0] * 100 + '%'; d.style.top = p[1] * 100 + '%';
+    wrap.appendChild(d);
+  };
+  active.forEach((p) => add(p, ''));
+  pinned.forEach((p) => add(p, 'pinned'));
+}
+wrap.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const p = norm(e);
+  const now = Date.now();
+  if (e.shiftKey || (active.size === 0 && now - lastTap < 300)) {
+    // toggle a pinned foot near here
+    const i = pinned.findIndex((q) => Math.hypot(q[0] - p[0], (q[1] - p[1]) * 9 / 16) < 0.03);
+    if (i >= 0) pinned.splice(i, 1); else pinned.push(p);
+    lastTap = 0;
+    send();
+    return;
+  }
+  lastTap = now;
+  wrap.setPointerCapture(e.pointerId);
+  active.set(e.pointerId, p);
+  send();
+});
+wrap.addEventListener('pointermove', (e) => { if (active.has(e.pointerId)) { active.set(e.pointerId, norm(e)); send(); } });
+const end = (e) => { if (active.delete(e.pointerId)) send(); };
+wrap.addEventListener('pointerup', end);
+wrap.addEventListener('pointercancel', end);
+document.getElementById('clear').onclick = () => { pinned = []; active.clear(); send(); };
+</script>
+</body>
+</html>

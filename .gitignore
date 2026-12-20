@@ -1,0 +1,10 @@
+# Local builds and settings (may include credentials)
+/dist/
+/.devdata/
+/.devdata-cam/
+/app/floorplay
+/app/data/
+
+# CAD editor scratch files
+/cad/.~*.lock
+/cad/*.sc.bak
